@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8">
+<title>Isı kaybı hesabı</title>
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap">
+<style>
+:root{--or:#f97316;--ord:#c2500a;--ink:#1d1b19;--soft:#6a6560;--fill:#f5f6f7;--line:#dedfe1;--warm:#fff1e6}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--or);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif}
+#app{min-height:100dvh;max-width:560px;margin:auto;background:#fff;display:flex;flex-direction:column;padding:20px 24px 24px}
+@media(min-width:640px){body{padding:32px 0}#app{min-height:min(720px,calc(100dvh - 64px));border-radius:20px;padding:28px 36px 32px}}
+header{font-weight:600;text-align:center;margin-bottom:14px}
+.bar{height:8px;border-radius:4px;background:#ffe3cd;overflow:hidden}.bar i{display:block;height:100%;background:var(--or);border-radius:4px;transition:width .25s}
+#view{flex:1;padding:28px 0}
+h1{font-size:27px;line-height:1.2;font-weight:800;margin:2px 0 6px;outline:0;overflow-wrap:break-word}
+h2{font-size:18px;margin:28px 0 8px}
+h3{font-size:16px;margin:18px 0 4px}
+p{margin:0 0 10px}.s{color:var(--soft);font-size:15px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--ord);outline-offset:2px}
+.o{display:grid;gap:10px;margin-top:22px}
+.o button{display:flex;align-items:center;gap:14px;min-height:60px;text-align:left;padding:12px 16px;border:2px solid transparent;border-radius:14px;background:var(--fill);font-size:17px;font-weight:500}
+.o button::before{content:"";box-sizing:border-box;flex:none;width:24px;height:24px;border-radius:50%;border:2px solid #9a958f;background:#fff}
+.o button[aria-pressed=true]{background:var(--warm);border-color:var(--or)}
+.o button[aria-pressed=true]::before{border:7px solid var(--or)}
+@media(hover:hover){.o button:hover{border-color:#f9b98a}}
+.n{display:flex;align-items:center;gap:12px;margin-top:22px;font-size:20px;font-weight:600}
+input{font:inherit;width:100%;min-height:60px;padding:12px 16px;border:2px solid var(--line);border-radius:14px;background:var(--fill);color:inherit}
+.err{color:#b3261e;margin-top:10px;font-size:15px}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+nav button,.wide{min-height:54px;border-radius:27px;border:1.5px solid #b9b4ae;background:#fff;font-weight:600}
+nav .go,.wide.go{background:var(--ord);border-color:var(--ord);color:#fff}nav button:disabled{opacity:.4;cursor:default}
+.wide{width:100%;margin-top:10px}
+.kw{font-size:clamp(60px,19vw,88px);line-height:1;font-weight:800;color:var(--ord);font-variant-numeric:tabular-nums;margin:10px 0 6px}.kw small{font-size:.38em;color:var(--ink)}
+.l{display:grid;grid-template-columns:1fr auto;gap:2px 12px;margin-bottom:12px;font-variant-numeric:tabular-nums}.l b{font-weight:600}.l .t{grid-column:1/-1;height:10px;border-radius:5px;background:var(--fill)}.l i{display:block;height:100%;border-radius:5px;background:var(--or)}
+.a{border-top:1px solid var(--line);display:grid;grid-template-columns:1fr auto;gap:0 12px;align-items:center;padding:10px 0}.a span{color:var(--soft);font-size:14px;display:block}
+.a button{border:0;background:none;color:var(--ord);font-weight:600;min-height:44px;padding:0 4px}
+details{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 0 18px}summary{cursor:pointer;font-weight:600;padding:14px 0}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}td{padding:7px 8px 7px 0;border-top:1px solid var(--line);vertical-align:top}td:last-child{text-align:right;padding-right:0;white-space:nowrap}.tot td{font-weight:700}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<div id="app"><header>Isı kaybı hesabı</header><div class="bar" id="bar" role="progressbar" aria-label="İlerleme" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+<main id="view"></main>
+<nav id="nav"><button type="button" id="back">Geri</button><button type="button" id="next" class="go">İleri</button></nav></div>
+<script id="engine">
+/* Hesap motoru: arayüzden bağımsız. Cevaplar seçenek numarasıyla (1'den başlar), alan m² olarak verilir. */
+const HK = (() => {
+  const DIS = [0, -5, -10, -15, -20];          // Soru 1: bölge dış sıcaklığı, °C
+  const CATI_BOSLUGU = [5, 5, 0, 0, -5];       // Bölgeye göre sabit, müşteri onayladı (AE11 formülü geçersiz), °C
+  const ORTAM = 22, YUKSEKLIK = 3, ZEMIN_ALTI = 5, PENCERE_ORANI = 0.15, EMNIYET = 0.15;
+  const U = {
+    duvar: [0.5, 0.8, 0.65, 1.6, 1.25],        // Soru 5
+    cati: [0.65, 3.2],                         // Soru 6
+    dolgu: 0.8,                                // Soru 7, seçenek 1
+    zemin: [0.85, 2.9],                        // Soru 8 (Soru 7 = garaj/bodrum/kiler)
+    pencere: [2.5, 3]                          // Soru 9
+  };
+  // Soru 3: 1 = 2 kat, 2 = 3 kat, 3 = 4 kat ve üzeri veya her katta birden fazla daire
+  const teknikBirim = c => c.q2 === 2 && c.q3 === 3;
+  // Soru görünürlüğü: null = sorulur, metin = neden sorulmadığı
+  function atlanan(c) {
+    const apt = c.q2 === 3;
+    if (teknikBirim(c)) {
+      const n = 'teknik birime yönlendirildi';
+      return { q3: null, q4: n, q5: n, q6: n, q7: n, q8: n, q9: n, q10: n, q11: n };
+    }
+    return {
+      q3: c.q2 === 1 ? 'yapı türü müstakil' : apt ? 'yapı türü apartman dairesi' : null,
+      q4: apt ? null : c.q2 === 1 ? 'yapı türü müstakil' : 'yapı türü çok katlı',
+      q6: apt && c.q4 !== 3 ? 'üst kat ısıtılıyor' : null,
+      q7: apt && c.q4 !== 1 ? 'alt kat ısıtılıyor' : null,
+      q8: apt && c.q4 !== 1 ? 'alt kat ısıtılıyor' : c.q7 === 1 ? 'bina dolgu zemine oturuyor' : null
+    };
+  }
+  // Teknik birime yönlendirilen yapılarda null döner
+  function hesapla(c) {
+    if (teknikBirim(c)) return null;
+    const A = c.q10, dis = DIS[c.q1 - 1], cb = CATI_BOSLUGU[c.q1 - 1], dT = ORTAM - dis;
+    const kenar = Math.sqrt(A), brut = 4 * kenar * YUKSEKLIK, pencere = brut * PENCERE_ORANI, duvar = brut - pencere;
+    const uD = U.duvar[c.q5 - 1], uP = U.pencere[c.q9 - 1], uC = U.cati[c.q6 - 1];
+    const uZ = c.q7 === 1 ? U.dolgu : U.zemin[c.q8 - 1];
+    const carp = (ad, alan, u, d) => ({ ad, alan, u, d, w: alan * u * d });
+    const kat = (ad, zeminVar, catiVar) => {
+      const s = [carp('Dış duvar', duvar, uD, dT),
+        carp('Pencere', pencere, uP, dT)];
+      if (zeminVar) s.push(carp('Zemin', A, uZ, ORTAM - ZEMIN_ALTI));
+      if (catiVar) s.push(carp('Tavan', A, uC, ORTAM - cb));
+      s.push({ ad: 'Hava değişimi', hava: true, d: dT, w: 0.33 * 0.75 * A * YUKSEKLIK * dT });
+      const ara = s.reduce((t, x) => t + x.w, 0) / 1000;
+      return { ad, satirlar: s, ara, emniyet: ara * EMNIYET, toplam: ara * (1 + EMNIYET) };
+    };
+    let katlar;
+    if (c.q2 === 1) katlar = [kat('Müstakil', true, true)];
+    else if (c.q2 === 2) katlar = Array.from({ length: c.q3 + 1 }, (_, i) => kat(`${i + 1}. kat`, i === 0, i === c.q3));
+    else katlar = [kat(['Zemin kat', 'Ara kat', 'Son kat'][c.q4 - 1], c.q4 === 1, c.q4 === 3)];
+    const kw = katlar.reduce((t, k) => t + k.toplam, 0);
+    return { kw, katlar, A, kenar, brut, pencere, duvar, dis, cb, dT };
+  }
+  return { hesapla, atlanan, teknikBirim, U, ORTAM, YUKSEKLIK, ZEMIN_ALTI };
+})();
+</script>
+<script>
+{
+// Sorular Excel'deki sırayla. [kimlik, metin, seçenekler (null = sayı), açıklama]
+const Q=[
+['q1','Bölgeniz kaç derece soğuk görür?',['1. bölge, en soğuk 0°','2. bölge, en soğuk -5°','3. bölge, en soğuk -10°','4. bölge, en soğuk -15°','5. bölge, en soğuk -20°']],
+['q2','Isıtılacak yapı türü nedir?',['Müstakil','Çok katlı','Apartman dairesi']],
+['q3','Bina kaç katlı?',['2 kat (her katta tek daire)','3 kat (her katta tek daire)','4 kat ve üzeri, veya her katta birden fazla daire']],
+['q4','Daire hangi katta?',['Zemin kat (üst kat ısıtılıyor)','Ara kat (üst ve alt kat ısıtılıyor)','Son kat (alt kat ısıtılıyor)']],
+['q5','Duvar ve yalıtım durumu nedir?',['20 cm tuğla + 5 cm XPS','40 cm kerpiç','20 cm Ytong (gaz beton)','Taş duvar (40 cm)','20 cm tuğla']],
+['q6','Çatıda yalıtım var mı?',['Taşyünü 5 cm','Yok']],
+['q7','Binanın zemini nedir?',['Dolgu zemin','Garaj, bodrum, kiler vb.']],
+['q8','Zeminde yalıtım var mı?',['XPS 3 cm','Yok']],
+['q9','Pencere malzemesi nedir?',['PVC çift cam','Ahşap çift cam']],
+['q10','Isıtılacak her bir daire alanı kaç m²?',null,'Dıştan dışa ölçü, balkonlar hariç.'],
+['q11','Isıtma türü nedir?',['Petek, radyatör (ortalama 45°)','Yerden ısıtma (ortalama 35°)']]];
+const $=i=>document.getElementById(i),f=(n,d=2)=>n.toLocaleString('tr-TR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const num=s=>{s=String(s??'').trim();if(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s))s=s.replace(/\./g,'');s=s.replace(',','.');return /^\d+(\.\d+)?$/.test(s)?+s:NaN};
+const KEY='isi-kaybi-cevaplar';
+let S={},cur='q1',edit=false,timer;
+try{S=JSON.parse(sessionStorage.getItem(KEY))||{}}catch{}
+const save=()=>{try{sessionStorage.setItem(KEY,JSON.stringify(S))}catch{}};
+const list=()=>{const sk=HK.atlanan(S);return Q.filter(q=>!sk[q[0]])};
+const ok=id=>id==='q10'?num(S.q10)>0&&num(S.q10)<=100000:!!S[id];
+// Sıradaki adım: düzenlemede yalnızca boş kalan sorular, normalde bir sonraki soru
+const after=()=>{const L=list();if(edit)return L.find(q=>!ok(q[0]))?.[0]||'son';return L[L.findIndex(q=>q[0]===cur)+1]?.[0]||'son'};
+function go(id){cur=id;if(id==='son')edit=false;history.pushState({cur,edit},'');render(true)}
+function next(){clearTimeout(timer);if(ok(cur))go(after());else if(cur==='q10')$('e').textContent='0’dan büyük bir alan yazın.'}
+
+function question(){
+  const L=list(),i=L.findIndex(q=>q[0]===cur),[id,t,o,h]=L[i];
+  bar(i/L.length);
+  $('view').innerHTML=`<p class="s">Soru ${i+1}</p><h1 tabindex="-1">${t}</h1>${h?`<p class="s">${h}${S.q2===2?' Tek bir katın alanını yazın.':''}</p>`:''}`+
+    (o?`<div class="o">${o.map((x,j)=>`<button type="button" data-v="${j+1}" aria-pressed="${S[id]===j+1}">${x}</button>`).join('')}</div>`
+      :`<div class="n"><input id="m2" inputmode="decimal" autocomplete="off" placeholder="Örn. 120" aria-label="${t}"><span>m²</span></div><p class="err" id="e" role="alert"></p>`);
+  if(!o)$('m2').value=S.q10??'';
+  $('nav').hidden=false;$('back').disabled=i===0&&!edit;$('next').disabled=o?!ok(id):false;
+}
+const bar=p=>{const v=Math.round(p*100);$('bar').firstElementChild.style.width=v+'%';$('bar').setAttribute('aria-valuenow',v)};
+const answer=([id,,o])=>o?o[S[id]-1]:f(num(S[id]),num(S[id])%1?2:0)+' m²';
+function result(){
+  const L=list(),r=HK.hesapla({...S,q10:num(S.q10)});bar(1);$('nav').hidden=true;
+  const answers=`<h2>Cevaplarınız</h2>${L.map(q=>`<div class="a"><div><span>${q[1]}</span>${answer(q)}</div><button type="button" data-edit="${q[0]}" aria-label="Değiştir: ${q[1]}">Değiştir</button></div>`).join('')}`;
+  const end='<button type="button" class="wide" data-new>Baştan başla</button>';
+  if(!r){$('view').innerHTML=`<h1 tabindex="-1">Fabrika teknik birimle iletişime geçiniz</h1><p>4 kat ve üzeri veya her katında birden fazla daire olan binaların hesabını teknik birim yapar.</p>${answers}${end}`;return}
+  const names=['Dış duvar','Pencere','Tavan','Zemin','Hava değişimi'],sum=names.map(n=>[n,r.katlar.reduce((t,k)=>t+k.satirlar.filter(x=>x.ad===n).reduce((a,x)=>a+x.w,0),0)/1000]).filter(x=>x[1]>0),net=sum.reduce((t,x)=>t+x[1],0),max=Math.max(...sum.map(x=>x[1]));
+  $('view').innerHTML=`<h1 tabindex="-1">Toplam ısı kaybı</h1><div class="kw">${f(r.kw)} <small>kW</small></div><p class="s">${f(net)} kW ısı kaybı ve %15 emniyet payı</p>
+  <h2>Isı nereden kaçıyor?</h2>${sum.map(([n,w])=>`<div class="l"><span>${n}</span><b>${f(w)} kW</b><div class="t"><i style="width:${w/max*100}%"></i></div></div>`).join('')}
+  ${answers}
+  <details><summary>Hesap adımlarını göster</summary><p class="s">Dış duvar ${f(r.duvar)} m², pencere ${f(r.pencere)} m² (brüt duvarın %15'i). İç ortam ${HK.ORTAM} °C, dış hava ${r.dis} °C, çatı boşluğu ${r.cb} °C, zemin altı ${HK.ZEMIN_ALTI} °C. Kat yüksekliği ${HK.YUKSEKLIK} m.</p>
+  ${r.katlar.map(k=>`<h3>${k.ad}</h3><table>${k.satirlar.map(x=>`<tr><td>${x.ad}</td><td>${x.hava?`0,33 × 0,75 × ${f(r.A)} × ${HK.YUKSEKLIK} × ${x.d}°`:`${f(x.alan)} × ${f(x.u)} × ${x.d}°`}</td><td>${f(x.w)} W</td></tr>`).join('')}<tr><td>Kat toplamı</td><td></td><td>${f(k.ara)} kW</td></tr><tr><td>Emniyet</td><td>%15</td><td>${f(k.emniyet)} kW</td></tr><tr class="tot"><td>Toplam</td><td></td><td>${f(k.toplam)} kW</td></tr></table>`).join('')}<br></details>
+  <button type="button" class="wide go" data-copy>Cevapları ve sonucu kopyala</button>${end}`;
+}
+function render(focus){cur==='son'?result():question();if(focus){scrollTo(0,0);(cur==='q10'?$('m2'):$('view').querySelector('h1')).focus({preventScroll:true})}}
+
+$('view').addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.v){S[cur]=+d.v;save();clearTimeout(timer);$('view').querySelectorAll('[data-v]').forEach(x=>x.setAttribute('aria-pressed',x===b));$('next').disabled=false;timer=setTimeout(next,280)}
+  else if(d.edit){edit=true;go(d.edit)}
+  else if('new' in d){S={};save();edit=false;go('q1')}
+  else if('copy' in d){const r=HK.hesapla({...S,q10:num(S.q10)}),t=list().map(q=>`${q[1]} ${answer(q)}`).join('\n')+`\nToplam ısı kaybı: ${f(r.kw)} kW`;
+    try{await navigator.clipboard.writeText(t);b.textContent='Kopyalandı'}catch{b.textContent='Kopyalanamadı, ekran görüntüsü alabilirsiniz'}}
+});
+$('view').addEventListener('input',e=>{if(e.target.id==='m2'){S.q10=e.target.value;save();$('e').textContent=''}});
+$('view').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='m2')next()});
+$('next').onclick=next;
+$('back').onclick=()=>{clearTimeout(timer);if(edit)return go(list().every(q=>ok(q[0]))?'son':prev());go(prev())};
+const prev=()=>{const L=list(),i=L.findIndex(q=>q[0]===cur);return L[Math.max(0,i-1)][0]};
+// Telefonun geri tuşu ve sayfa yenileme: açılamayacak bir adıma düşerse ilk boş soruya gider
+function restore(st){clearTimeout(timer);cur=st?.cur||'q1';edit=!!st?.edit;const L=list(),i=cur==='son'?L.length:L.findIndex(q=>q[0]===cur),gap=L.findIndex(q=>!ok(q[0]));
+  if(i<0||(gap>=0&&gap<i))cur=gap>=0?L[gap][0]:'son';render(false)}
+addEventListener('popstate',e=>restore(e.state));
+restore(history.state);
+}
+</script></body></html>
